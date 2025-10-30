@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.MappedByteBuffer;
 import java.nio.file.Path;
 
+import store.online.db.DBTableMap.TableHeader;
 import store.online.db.FixedSizeSerializer.*;
 import store.online.utils.list.LinkedList;
 import store.online.utils.list.List;
@@ -52,32 +53,56 @@ public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
 
     @Override
     public int fixedSize() {
-      // TODO: Return serialized size of entries
-      return -1; // Dummy return
+      return 4 + keyCodec.fixedSize() + valCodec.fixedSize() ; 
     }
 
     @Override
     public void write(MappedByteBuffer buf, int pos, DBTableMap.Entry<K, V> e) {
-      // TODO: Write onto buffer
+      // siempre escribir el estado primero
+      buf.putInt(pos, e.state);
+      int off = pos + 4;
+
+      // Si el bucket NO está FULL (EMPTY o USED), escribimos ceros crudos
+      // en las regiones de key y value para mantener el layout fijo
+      if (e.state != FULL) {
+        // key zero-fill
+        for (int i = 0; i < keyCodec.fixedSize(); i++) {
+          buf.put(off + i, (byte) 0);
+        }
+        // value zero-fill
+        int voff = off + keyCodec.fixedSize();
+        for (int i = 0; i < valCodec.fixedSize(); i++) {
+          buf.put(voff + i, (byte) 0);
+        }
+        return;
+      }
+
+      // FULL: serializamos normalmente
+      keyCodec.write(buf, off, e.key);
+      valCodec.write(buf, off + keyCodec.fixedSize(), e.value);
     }
 
     @Override
     public DBTableMap.Entry<K, V> read(MappedByteBuffer buf, int pos) {
-      // TODO: Read entry from buffer
-      return new DBTableMap.Entry<>(null, null, EMPTY); // Dummy return
+      int state = buf.getInt(pos);
+      if (state != FULL) {
+        // no decodificamos key/value; no se usarán
+        return new DBTableMap.Entry<>(null, null, state);
+      }
+      int off = pos + 4;
+      K k = keyCodec.read(buf, off);
+      V v = valCodec.read(buf, off + keyCodec.fixedSize());
+      return new DBTableMap.Entry<>(k, v, state);
     }
   }
 
   public static final record TableHeader(int entryCount, int serialCount) {
   }
 
-  /**
-   * TODO: Implement table Header Serializer HERE
-   */
-
   private static final int EMPTY = 0;
   private static final int FULL = 1;
   private static final int USED = 2;
+  private static final double LOAD = 0.75;
 
   private HashFunction<K> hashFunction;
   private DiskArray<TableHeader, Entry<K, V>> entries;
@@ -93,42 +118,197 @@ public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
 
     // Initialize and create disk array
     this.hashFunction = hashFunction;
-    this.entries = new DiskArray<>(path, initialCapacity, null /* header */, entrySerializer);
+    TableHeaderSerializer headerSer = new TableHeaderSerializer();
+    this.entries = new DiskArray<>(path, initialCapacity, headerSer, entrySerializer);
+
+    // Normaliza el header (por claridad)
+    if (this.entries.header() == null) {
+      this.entries.setHeader(new TableHeader(0, 0));
+    }
+
+  }
+
+  // ---- Helpers ----
+  private int capacity() { return entries.capacity(); }
+
+  private int indexFor(K key) {
+    int h = hashFunction.hashCode(key);
+    if (h < 0) h = -h;
+    int cap = capacity();
+    return cap == 0 ? 0 : (h % cap);
+  }
+
+  private TableHeader hdr() { return entries.header(); }
+  private void setHdr(TableHeader h) { entries.setHeader(h); }
+
+  // private double lf() {
+  //   TableHeader h = hdr();
+  //   return capacity() == 0 ? 0.0 : (h.entryCount() / (double) capacity());
+  // }
+
+  private void ensureCapacityForInsert() {
+    // Si al insertar 1 más, superamos LOAD → crece a 2x
+    if (hdr().entryCount() + 1 > (int) (capacity() * LOAD)) {
+      try {
+        rehash(Math.max(2, capacity() * 2));
+      } catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+    }
+  }
+
+  private void rehash(int newCap) throws IOException {
+    // 1) Copiar FULL en RAM
+    List<Entry<K,V>> items = new LinkedList<>();
+    for (int i = 0; i < capacity(); i++) {
+      Entry<K,V> e = entries.get(i);
+      if (e != null && e.state == FULL) {
+        items.add(new Entry<>(e.key, e.value, FULL));
+      }
+    }
+
+    // 2) Grow backing store
+    entries.grow(newCap);
+
+    // 3) Limpiar todo a EMPTY
+    for (int i = 0; i < capacity(); i++) {
+      entries.set(i, new Entry<>(null, null, EMPTY));
+    }
+
+    // 4) Reinsertar SIN tocar contadores (es la misma data)
+    for (Entry<K,V> it : items) {
+      insertWithoutCounters(it.key, it.value);
+    }
+  }
+
+  // Inserta en tabla sin tocar entryCount/serialCount (solo para rehash)
+  private void insertWithoutCounters(K key, V value) {
+    int home = indexFor(key);
+    int firstUsed = -1;
+
+    for (int step = 0; step < capacity(); step++) {
+      int i = (home + step) % capacity();
+      Entry<K,V> e = entries.get(i);
+
+      if (e == null || e.state == EMPTY) {
+        int target = (firstUsed != -1) ? firstUsed : i;
+        entries.set(target, new Entry<>(key, value, FULL));
+        return;
+      } else if (e.state == USED) {
+        if (firstUsed == -1) firstUsed = i;
+      } else { // FULL
+        if (e.key != null && e.key.equals(key)) {
+          entries.set(i, new Entry<>(key, value, FULL)); // replace
+          return;
+        }
+      }
+    }
+    throw new IllegalStateException("Insert failed during rehash (table full)");
   }
 
   @Override
   public V get(K key) {
-    // TODO: IMPLEMENT GET HERE
-    return null; // Dummy return
+    int home = indexFor(key);
+    for (int step = 0; step < capacity(); step++) {
+      int i = (home + step) % capacity();
+      Entry<K,V> e = entries.get(i);
+
+      if (e == null || e.state == EMPTY) {
+        return null; // no existe
+      } else if (e.state == FULL) {
+        if (e.key != null && e.key.equals(key)) {
+          return e.value;
+        }
+      }
+      // USED → sigue buscando
+    }
+    return null;
   }
 
-  @Override
-  public void put(K key, V value) {
-    // TODO: IMPLEMENT PUT HERE
+    @Override
+    public void put(K key, V value) {
+    ensureCapacityForInsert();
+
+    int home = indexFor(key);
+    int firstUsed = -1;
+
+    for (int step = 0; step < capacity(); step++) {
+      int i = (home + step) % capacity();
+      Entry<K,V> e = entries.get(i);
+
+      if (e == null || e.state == EMPTY) {
+        int target = (firstUsed != -1) ? firstUsed : i;
+        entries.set(target, new Entry<>(key, value, FULL));
+        TableHeader h = hdr();
+        setHdr(new TableHeader(h.entryCount() + 1, h.serialCount() + 1));
+        return;
+      } else if (e.state == USED) {
+        if (firstUsed == -1) firstUsed = i;
+      } else { // FULL
+        if (e.key != null && e.key.equals(key)) {
+          entries.set(i, new Entry<>(key, value, FULL)); // update
+          return;
+        }
+      }
+    }
+
+    // ⬇⬇ ESTA PARTE DEBE QUEDAR **DENTRO** DEL MÉTODO, DESPUÉS DEL FOR
+    try {
+      rehash(Math.max(2, capacity() * 2));
+    } catch (IOException ex) {
+      throw new RuntimeException(ex);
+    }
+    put(key, value);
   }
+
 
   @Override
   public V remove(K key) {
-    // TODO: IMPLEMENT REMOVE HERE
-    return null; // Dummy return
+    int home = indexFor(key);
+    for (int step = 0; step < capacity(); step++) {
+      int i = (home + step) % capacity();
+      Entry<K,V> e = entries.get(i);
+
+      if (e == null || e.state == EMPTY) {
+        return null;
+      } else if (e.state == FULL) {
+        if (e.key != null && e.key.equals(key)) {
+          V old = e.value;
+          // Convertir a tombstone
+          entries.set(i, new Entry<>(null, null, USED));
+          TableHeader h = hdr();
+          setHdr(new TableHeader(h.entryCount() - 1, h.serialCount()));
+          return old;
+        }
+      }
+    }
+    return null;
+
   }
 
   @Override
   public boolean containsKey(K key) {
-    // TODO: IMPLEMENT CONTAINS KEY
-    return false; // Dummy return
+    return get(key) != null;
   }
 
   @Override
   public List<K> getKeys() {
-    // TODO: IMPLEMENT GET_KEYS HERE
-    return new LinkedList<K>(); // Dummy Return
+    List<K> out = new LinkedList<>();
+    for (int i = 0; i < capacity(); i++) {
+      Entry<K,V> e = entries.get(i);
+      if (e != null && e.state == FULL) out.add(e.key);
+    }
+    return out;
   }
 
   @Override
   public List<V> getValues() {
-    // TODO: IMPLEMENT GET_KEYS HERE
-    return new LinkedList<V>(); // Dummy Return
+    List<V> out = new LinkedList<>();
+    for (int i = 0; i < capacity(); i++) {
+      Entry<K,V> e = entries.get(i);
+      if (e != null && e.state == FULL) out.add(e.value);
+    }
+    return out;
   }
 
   @Override
@@ -138,7 +318,12 @@ public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
 
   @Override
   public void clear() {
-    // TODO: IMPLEMENT CLEAR HERE
+    for (int i = 0; i < capacity(); i++) {
+      entries.set(i, new Entry<>(null, null, EMPTY));
+    }
+    TableHeader h = hdr();
+    setHdr(new TableHeader(0, h.serialCount()));
+
   }
 
   /**
