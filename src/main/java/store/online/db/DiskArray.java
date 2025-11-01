@@ -9,7 +9,7 @@ import store.online.db.FixedSizeSerializer.*;
 
 
 /*
- * Arreglo persistente de elementos de tamaño fijo mapeado a disco (acceso aleatorio O(1)).
+ * Arreglo persistente de elementos de tamaño fijo mapeado a disco .
  * Layout (little-endian):
  * 
  *   [capacity:int (4 bytes)] [header?: H de tamaño fijo] [elemento_0] [elemento_1] ... [elemento_{capacity-1}]
@@ -17,7 +17,7 @@ import store.online.db.FixedSizeSerializer.*;
  * El tamaño del header depende de {@code headerSerializer.fixedSize()}. Si no se provee
  * header serializer, no hay header y los datos inician inmediatamente después de {@code capacity}.
  *
- * @param <H> tipo del header persistido (o {@code Void}/no usado si es {@code null})
+ * @param <H> tipo del header persistido 
  * @param <E> tipo del elemento de tamaño fijo
  * @author Juan
  */

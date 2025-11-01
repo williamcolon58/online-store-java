@@ -15,13 +15,14 @@ import store.online.utils.list.List;
  * donde cada bucket es:
  *   [state:int][key:fixed][value:fixed]
  *
- *   <li><b>state</b>: 0=EMPTY, 1=FULL, 2=USED (tombstone).
- *   Rehash cuando (entryCount+1) ; capacity * LOAD_FACTOR.
+ *   <li><b>state</b>: 0=EMPTY, 1=FULL, 2=USED.
+ *   Rehash cuando (entryCount+1) ; capacity * LOAD.
  *   Actualizar un valor existente <i>no</i> cambia los contadores del header.
  *
  *
  * @param <K> tipo de la llave 
- * @param <V> tipo del valor 
+ * @param <V> tipo del valor
+ * @author Juan 
  */
 
 public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
@@ -36,7 +37,7 @@ public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
     }
 
     /*
-    * Entrada lógica de la tabla (bucket).
+    * Entrada lógica de la tabla .
     * Se serializa como: {@code [state:int][key][value]}.
     */ 
     public Entry(K key, V value, int state) {
