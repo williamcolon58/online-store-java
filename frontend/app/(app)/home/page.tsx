@@ -17,7 +17,14 @@ const priceToNumber = (s: string) => {
   const n = parseFloat(String(s).replace(/[^0-9.]/g, ""));
   return isNaN(n) ? 0 : n;
 };
-const numberToMoney = (n: number) => `$${(+n).toFixed(2)}`;
+const numberToMoney = (n: number) => {
+  if (n === 0) return "$0.00";
+  if (Math.abs(n) >= 1e12) return `$${(n / 1e12).toFixed(2)}T`; 
+  if (Math.abs(n) >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;   
+  if (Math.abs(n) >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;   
+  if (Math.abs(n) >= 1e3) return `$${(n / 1e3).toFixed(2)}K`;   
+  return `$${n.toFixed(2)}`;
+};
 const getErr = (e: unknown) => {
   const ax = e as AxiosError<any>;
   return (
@@ -93,11 +100,17 @@ export default function HomePage() {
         // Expecting: [{ id, name, price:number, category, currency?, image }]
         const { data } = await api.get("/api/products");
         // Map price:number -> your UI price:string with "$"
-        const mapped = (data || []).map((p: any) => ({
+        const mapped = (data || []).map((p: any) => {
+        let price = p.price;
+        if (typeof price === "number" && (price > 1e6 || price < -1e6)) {
+          
+          price = price / 1e12;
+        }
+        return {
           ...p,
-          price: typeof p.price === "number" ? numberToMoney(p.price) : p.price,
-          // keep image coming from backend as you asked
-        }));
+          price: typeof price === "number" ? numberToMoney(price) : price,
+        };
+      });
         setProducts(mapped);
       } catch (e) {
         setError(getErr(e));
@@ -244,7 +257,9 @@ export default function HomePage() {
                   }
                 </div>
                 <h2 className="text-lg font-semibold">{product.name}</h2>
-                <p className="text-gray-700">{product.price}</p>
+                <p className="text-gray-700">
+                {typeof product.price === "number" ? numberToMoney(product.price) : product.price}
+              </p>
                 <p className="text-sm text-gray-500">{product.category}</p>
                 <div className="flex flex-col gap-2 mt-3">
                   <button
