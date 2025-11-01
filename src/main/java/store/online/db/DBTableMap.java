@@ -5,6 +5,7 @@ import java.nio.MappedByteBuffer;
 import java.nio.file.Path;
 
 import store.online.db.FixedSizeSerializer.*;
+import store.online.db.FixedSizeSerializer.FixedElementSerializer;
 import store.online.utils.list.LinkedList;
 import store.online.utils.list.List;
 
@@ -255,7 +256,7 @@ public class DBTableMap<K, V> implements DBTable<K, V>, AutoCloseable {
         return;
       } else if (e.state == USED) {
         if (firstUsed == -1) firstUsed = i;
-      } else { // FULL
+      } else { 
         if (e.key != null && e.key.equals(key)) {
           entradas.set(i, new Entry<>(key, value, FULL)); 
           return;
