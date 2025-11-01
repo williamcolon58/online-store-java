@@ -7,15 +7,24 @@ import java.nio.file.*;
 
 import store.online.db.FixedSizeSerializer.*;
 
-/**
+
+/*
+ * Arreglo persistente de elementos de tamaño fijo mapeado a disco (acceso aleatorio O(1)).
+ * Layout (little-endian):
  * 
- * @author Alfredo
+ *   [capacity:int (4 bytes)] [header?: H de tamaño fijo] [elemento_0] [elemento_1] ... [elemento_{capacity-1}]
  * 
- * @param <E> element type
+ * El tamaño del header depende de {@code headerSerializer.fixedSize()}. Si no se provee
+ * header serializer, no hay header y los datos inician inmediatamente después de {@code capacity}.
+ *
+ * @param <H> tipo del header persistido (o {@code Void}/no usado si es {@code null})
+ * @param <E> tipo del elemento de tamaño fijo
+ * @author Juan
  */
+
 public final class DiskArray<H, E> implements AutoCloseable {
 
-  private static final int PRELUDE = 4; // [capacity : 4 bytes]
+  private static final int PRELUDE = 4; 
 
   private MappedByteBuffer buf;
   private final FileChannel ch;
@@ -31,7 +40,6 @@ public final class DiskArray<H, E> implements AutoCloseable {
     if (blockSerializer == null)
       throw new IllegalArgumentException("Element codec is required");
 
-    // Initialize and open file channel to map memory
     this.blockSerializer = blockSerializer;
     this.headerSerializer = headerSerializer;
 
@@ -65,7 +73,7 @@ public final class DiskArray<H, E> implements AutoCloseable {
    */
   public int capacity() {
     return buf.getInt(0);
-  }
+  } 
 
   /**
    * Read the header (if present).
