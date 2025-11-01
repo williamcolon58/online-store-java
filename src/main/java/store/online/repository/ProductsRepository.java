@@ -1,6 +1,20 @@
 /*
  * Disk-backed products repository using DiskHashTableLP<Integer, Product>.
  */
+/**
+ * ProductsRepository.java
+ * 
+ * Este repsoitorio gestiona los registros de productos almacenados
+ * en un archivo de base de datos en disco utilizando una tabla hash.
+ * Cada entrada del producto se serializa en un formato de tamaño fijo
+ * y se puede crear, recuperar, actualizar, eliminar y verificar por categoria o nombres.
+ * 
+ * <p>Implementa todas las operaciones de CRUD (Crear, Leer, Actualizar, Eliminar)
+ * y maneja la persistencia binaria de bajo nivel.
+ * 
+ * @author William
+ */
+ 
 package store.online.repository;
 
 import java.io.IOException;
@@ -29,12 +43,18 @@ import store.online.utils.list.List;
 @Repository
 public class ProductsRepository {
 
+	//Inicia el numero de los buckets en la tabla de hash.
 	private final int INITIAL_BUCKETS = 4;
+
+	//Esta es la ruta del archivo de la base de datos de los productos.
 	private final Path PRODUCTS_DB = Paths.get("data/products.db");
 
+	//Esto es un constructor vacio de la clase ProductsRepository.
 	public ProductsRepository() {
 
 	}
+
+	//Aqui esta el serializador que trabaja con los valores de tipo float.
 	private  static final class FloatSerializer implements FixedElementSerializer<Float>{
 		@Override
 		public int fixedSize(){
@@ -49,6 +69,8 @@ public class ProductsRepository {
 			return buf.getFloat(pos);
 		}	
 	}
+
+	//Este serializer trabaja con los objetos de tipo Product.
 	private static final class ProductSerializer implements FixedElementSerializer<Schema.Product>{
 		private final IntSerializer intSer = new IntSerializer();
 		private final FloatSerializer floatSer = new FloatSerializer();
@@ -85,6 +107,7 @@ public class ProductsRepository {
 		}
 	}
 
+	//En este metodo se abre toda la base datos de los productos.
 	private DBTableMap<Integer, Schema.Product> open() throws IOException {
 		IntSerializer keySerializer = new IntSerializer();
 		ProductSerializer valueSerializer = new ProductSerializer();
@@ -112,9 +135,10 @@ public class ProductsRepository {
 	 * @param id
 	 * @return Optional<Product>
 	 */
+	//Aqui se obtienen los productos con su id.
 	public Optional<Schema.Product> getProduct(int id) {
-		try(var db = open()){
-			Schema.Product p = db.get(id);
+		try(var bdatos = open()){
+			Schema.Product p = bdatos.get(id);
 			return Optional.ofNullable(p);
 		} catch (IOException ioe) {
 			return Optional.empty();
@@ -129,6 +153,7 @@ public class ProductsRepository {
 	 * 
 	 * @return List<Product>
 	 */
+	//En este metodo se trabajan los productos de la base de datos.
 	public List<Schema.Product> getProducts() {
 		try(var db = open()){
 			return db.getValues();
@@ -143,12 +168,13 @@ public class ProductsRepository {
 	 * @param p
 	 * @return true if inserted
 	 */
+	//En este metodo se insertan los productos en la base de datos.
 	public boolean insertProduct(Schema.Product p) {
-		try(var db = open()){
-			TableHeader hdr = db.header();
-			int newId = hdr.serialCount();
-			p.id = newId;
-			db.put(p.id,p);
+		try(var bdatos = open()){
+			TableHeader formato = bdatos.header();
+			int nuevoId = formato.serialCount();
+			p.id = nuevoId;
+			bdatos.put(p.id,p);
 			return true;
 		} catch(IOException ioe){
 			return false; 
@@ -161,12 +187,13 @@ public class ProductsRepository {
 	 * @param p
 	 * @return true if updated
 	 */
+	// Aqui actualizamos cada producto en la base de datos.
 	public boolean updateProduct(Schema.Product p) {
-		try(var db = open()){
-			if(!db.containsKey(p.id)){
+		try(var bdatos = open()){
+			if(!bdatos.containsKey(p.id)){
 				return false;
 			}
-			db.put(p.id, p);
+			bdatos.put(p.id, p);
 			return true;
 		} catch(IOException ioe){
 			return false; 
@@ -179,9 +206,10 @@ public class ProductsRepository {
 	 * @param id
 	 * @return true if deleted
 	 */
+	//Para este metodo los productos se eliminan de la base de datos.
 	public boolean deleteProduct(int id) {
-		try (var db = open()) {
-			return db.remove(id) != null;
+		try (var bdatos = open()) {
+			return bdatos.remove(id) != null;
 		} catch (IOException ioe) {
 			return false;
 		}
@@ -193,15 +221,16 @@ public class ProductsRepository {
 	 * @param category
 	 * @return List<Product>
 	 */
+	// Aqui el metodo realizado obtiene cada producto por categoria.
 	public List<Product> getProductsByCategory(String category) {
-		List<Product> respuesta = new ArrayList<>();
-		List<Product> todos = getProducts();
-		for(Product articulo : todos){
-			if( articulo != null && articulo.category != null && articulo.category.equals(category)){
-				respuesta.add(articulo);
+		List<Product> prodRsp = new ArrayList<>();
+		List<Product> listaProd = getProducts();
+		for(Product prodAct : listaProd){
+			if( prodAct != null && prodAct.category != null && prodAct.category.equals(category)){
+				prodRsp.add(prodAct);
 			}
 		}
-		return respuesta;
+		return prodRsp;
 	}
 
 	/**
@@ -210,24 +239,25 @@ public class ProductsRepository {
 	 * @param name
 	 * @return List<Product>
 	 */
+	// Para este metodo cada producto se busca por su nombre.
 	public List<Product> searchByName(String name) {
 		List<Product> respuesta = new ArrayList<>();
 		if(name == null){
 			return respuesta;
 		}
-		String query = name.trim();
-		if(query.isEmpty()){
+		String unaBusq = name.trim();
+		if(unaBusq.isEmpty()){
 			return respuesta;
 		}
-		String queryLower = query.toLowerCase();
-		List<Product> todos = getProducts();
-		for(Product articulo : todos){
-			if( articulo == null || articulo.name == null){
+		String queryLower = unaBusq.toLowerCase();
+		List<Product> prods = getProducts();
+		for(Product prodAct : prods){
+			if( prodAct == null || prodAct.name == null){
 				continue;
 			}
-			String nombreArticulo = articulo.name.toLowerCase();
+			String nombreArticulo = prodAct.name.toLowerCase();
 			if(nombreArticulo.contains(queryLower)){
-				respuesta.add(articulo);
+				respuesta.add(prodAct);
 			}
 		}
 		return respuesta;
