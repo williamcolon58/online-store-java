@@ -18,6 +18,12 @@ public class Main {
 		SpringApplication.run(Main.class, args);
 	}
 
+    /*
+     * Aqui lo que hice fue poner el CORS para que el frontend pueda
+     * lograr la comunicacion en el backend sin ningun problema.
+     * 
+     * @author William
+     */
 	@Bean
     public WebMvcConfigurer corsConfigurer() {
         return new WebMvcConfigurer() {

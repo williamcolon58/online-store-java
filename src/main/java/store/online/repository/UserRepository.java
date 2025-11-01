@@ -1,6 +1,17 @@
 /*
  * 
  */
+/**
+ * Este repositorio es para el manejo de la autenticacion
+ * de los usuarios utiliando una tabla hash en el archivo users.db
+ * Cada registro de los usuarios mapea un nombre de usuario
+ * para una contraseña hasheada (int).
+ * Brinda metodos para crear, tener, quitar y actualizar usuarios.
+ * <p>Este repositorio es bastate ligero y optimizado para
+ * las busquedas instantaneas de los usuarios en la base de datos.
+ * 
+ * @author William
+ */
 package store.online.repository;
 
 import java.io.IOException;
@@ -24,9 +35,13 @@ import store.online.entities.Schema.User;
 @Repository
 public class UserRepository {
 
+	//Inicia el numero de los buckets en la tabla de hash.
 	private final int INITIAL_BUCKETS = 4;
+
+	//Esta es la ruta del archivo de la base de datos de los usuarios.
 	private final Path USERS_DATABASE = Paths.get("data/users.db");
 
+	//Esto es un constructor vacio de la clase UserRepository.
 	public UserRepository() {
 
 	}
@@ -36,6 +51,7 @@ public class UserRepository {
 	 * Key: fixed 32-byte UTF-8 string
 	 * Val: 4-byte int (passwordHash)
 	 */
+	//Este es un serializer que trabaja con objetos de tipo User.
 	private static final class UserSerializer implements FixedElementSerializer<User>{
 
 		private final StringSerializer usernameSer = new StringSerializer(32);
@@ -62,6 +78,7 @@ public class UserRepository {
 			return x;
 		}
 	}
+	//Para este metodo  se abren los datos de la base de usuarios.
 	private DBTableMap<String, Integer> open() throws IOException {
 		StringSerializer keySer = new StringSerializer(32);
 		IntSerializer valueSer = new IntSerializer();
@@ -85,19 +102,20 @@ public class UserRepository {
 	 * 
 	 * @return Optional<User>
 	 */
-	public Optional<User> getUser(String username) {
-		if(username == null || username.trim().isEmpty()){
+	//En este metodo obtenemos los usuarios por sus nombres.
+	public Optional<User> getUser(String nuevoUsuario) {
+		if(nuevoUsuario == null || nuevoUsuario.trim().isEmpty()){
 			return Optional.empty(); 
 		}
-		try(var db = open()){
-			Integer storedHash = db.get(username);
-			if(storedHash == null){
+		try(var bdatos = open()){
+			Integer hashGrd = bdatos.get(nuevoUsuario);
+			if(hashGrd == null){
 				return Optional.empty();
 			}
-			User user = new User();
-			user.username = username;
-			user.passwordHash = storedHash;
-			return Optional.of(user);
+			User otroUsuario = new User();
+			otroUsuario.username = nuevoUsuario;
+			otroUsuario.passwordHash = hashGrd;
+			return Optional.of(otroUsuario);
 		} catch (IOException ioe) {
 			return Optional.empty();
 		}
@@ -108,15 +126,16 @@ public class UserRepository {
 	 * 
 	 * @return true on success, false if username exists or IO error.
 	 */
-	public boolean createUser(User user) {
-		if(user == null || user.username == null || user.username.trim().isEmpty()){
+	//Para este metodo creamos un nuevo usuario.
+	public boolean createUser(User usuario) {
+		if(usuario == null || usuario.username == null || usuario.username.trim().isEmpty()){
 			return false; 
 		}
-		try(var db = open()){
-			if(db.containsKey(user.username)){
+		try(var bdatos = open()){
+			if(bdatos.containsKey(usuario.username)){
 				return false; 
 			}
-			db.put(user.username, user.passwordHash);
+			bdatos.put(usuario.username, usuario.passwordHash);
 			return true;
 		} catch (IOException ioe) {
 			return false;
@@ -128,12 +147,13 @@ public class UserRepository {
 	 * 
 	 * @return true if deleted, false otherwise
 	 */
-	public boolean deleteUser(String username) {
-		if(username == null || username.trim().isEmpty()){
+	//Aqui se creo un metodo para quitar un usuario por su nombre.
+	public boolean deleteUser(String nuevoUsuario) {
+		if(nuevoUsuario == null || nuevoUsuario.trim().isEmpty()){
 			return false; 
 		}
-		try(var db = open()){
-			return db.remove(username) != null;
+		try(var bdatos = open()){
+			return bdatos.remove(nuevoUsuario) != null;
 		} catch (IOException ioe) {
 			return false;
 		}
@@ -144,15 +164,16 @@ public class UserRepository {
 	 * 
 	 * @return true if updated, false otherwise
 	 */
-	public boolean updatePassword(String username, int newHash) {
-		if(username == null || username.trim().isEmpty()){
+	//Para el siguiente metodo se realizo la actualizacion de contraseñas de cada usuario.
+	public boolean updatePassword(String nuevoUsuario, int hashNuevo) {
+		if(nuevoUsuario == null || nuevoUsuario.trim().isEmpty()){
 			return false; 
 		}
-		try(var db = open()){
-			if(!db.containsKey(username)){
+		try(var bdatos = open()){
+			if(!bdatos.containsKey(nuevoUsuario)){
 				return false; 
 			}
-			db.put(username, newHash);
+			bdatos.put(nuevoUsuario, hashNuevo);
 			return true;
 		} catch (IOException ioe) {
 			return false;
